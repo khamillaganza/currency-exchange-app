@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Currency Exchange Simulator</title>
+
+<script src="https://unpkg.com/vue@3"></script>
+
+<style>
+:root{
+--bg:#0f172a;
+--card:#1e293b;
+--text:#e2e8f0;
+--gradient:linear-gradient(135deg,#6366f1,#22c55e);
+}
+
+[data-theme="light"]{
+--bg:#f1f5f9;
+--card:#ffffff;
+--text:#0f172a;
+}
+
+body{
+margin:0;
+font-family:Arial;
+background:var(--bg);
+color:var(--text);
+}
+
+.container{
+max-width:1100px;
+margin:auto;
+padding:20px;
+}
+
+.header{
+display:flex;
+justify-content:space-between;
+align-items:center;
+margin-bottom:20px;
+}
+
+.logo{
+font-size:1.5rem;
+font-weight:bold;
+background:var(--gradient);
+background-clip:text;
+color:transparent;
+}
+
+.grid{
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:20px;
+}
+
+@media(max-width:768px){
+.grid{grid-template-columns:1fr;}
+}
+
+.card{
+background:var(--card);
+padding:20px;
+border-radius:14px;
+box-shadow:0 10px 25px rgba(0,0,0,0.3);
+}
+
+
+label{
+display:block;
+margin-top:12px;
+margin-bottom:4px;
+font-size:0.8rem;
+opacity:0.7;
+}
+
+
+input,select{
+width:100%;
+box-sizing:border-box;
+padding:12px;
+border-radius:8px;
+border:none;
+background:#334155;
+color:#fff;
+display:block;
+}
+
+.button-row{
+display:flex;
+gap:12px;
+margin-top:12px;
+}
+
+button{
+padding:12px;
+border:none;
+border-radius:8px;
+cursor:pointer;
+font-weight:600;
+color:white;
+flex:1;
+}
+
+.swap-btn{
+background:#64748b;
+}
+
+.convert-btn{
+background:var(--gradient);
+}
+
+
+.header button{
+flex:0;
+padding:8px 12px;
+border-radius:8px;
+font-weight:600;
+background:#64748b;
+color:white;
+white-space:nowrap;
+}
+
+
+.table{
+width:100%;
+border-collapse:collapse;
+margin-top:10px;
+}
+
+.table th,.table td{
+padding:10px;
+border-bottom:1px solid #334155;
+text-align:left;
+}
+
+
+.alert{
+background:rgba(255,165,0,0.2);
+border:1px solid orange;
+padding:10px;
+border-radius:8px;
+margin-bottom:10px;
+}
+
+
+.result{
+margin-top:15px;
+padding:12px;
+background:#0f172a;
+border-radius:10px;
+}
+
+.green{color:#22c55e;}
+.red{color:#ef4444;}
+</style>
+</head>
+
+<body>
+<div id="app" class="container">
+
+<div class="header">
+<div class="logo">💱 Currency Exchange Simulator</div>
+<button @click="toggleTheme">Toggle Theme</button>
+</div>
+
+<div v-if="showAlert" class="alert">
+⚠ High Fee Alert (>1.5%)
+</div>
+
+<div class="grid">
+
+<div class="card">
+<h3>Live Exchange Rates</h3>
+<table class="table">
+<tr><th>Currency</th><th>Rate</th></tr>
+<tr v-for="(rate,code) in rates">
+<td>{{code}}</td>
+<td>{{rate.toFixed(4)}}</td>
+</tr>
+</table>
+</div>
+
+<div class="card">
+<h3>Currency Converter</h3>
+
+<label>Amount to Convert</label>
+<input v-model.number="amount" placeholder="Enter amount (e.g. 100)" />
+
+<label>From Currency</label>
+<select v-model="from">
+<option v-for="c in currencies">{{c}}</option>
+</select>
+
+<label>To Currency</label>
+<select v-model="to">
+<option v-for="c in currencies">{{c}}</option>
+</select>
+
+<div class="button-row">
+<button class="swap-btn" @click="swapCurrencies">🔄 Swap</button>
+<button class="convert-btn" @click="convert">⚡ Convert</button>
+</div>
+
+<div v-if="result" class="result">
+<h3>{{result.toFixed(4)}} {{to}}</h3>
+<p>Fee: {{fee.toFixed(4)}}</p>
+</div>
+
+</div>
+
+<div class="card">
+<h3>Portfolio</h3>
+<p>Total Fees: {{totalFees.toFixed(2)}}</p>
+<p :class="profitLoss>=0 ? 'green':'red'">
+Profit/Loss: {{profitLoss.toFixed(2)}}
+</p>
+</div>
+
+<div class="card">
+<h3>Transaction History</h3>
+<div v-for="tx in history">
+{{tx.timestamp}} | {{tx.from}} → {{tx.to}} | {{tx.amount}} → {{tx.result.toFixed(2)}}
+</div>
+</div>
+
+<div class="card">
+<div class="button-row">
+<button class="swap-btn" @click="fluctuate">📈 Market</button>
+<button class="convert-btn" @click="reset">🗑 Reset</button>
+</div>
+</div>
+
+</div>
+
+<script>
+const {createApp,ref,computed,onMounted,watch}=Vue;
+
+createApp({
+setup(){
+
+const currencies=['USD','EUR','GBP','JPY','CAD'];
+const rates=ref({});
+const amount=ref(0);
+const from=ref('USD');
+const to=ref('EUR');
+const history=ref([]);
+const result=ref(0);
+const fee=ref(0);
+const showAlert=ref(false);
+const theme=ref('dark');
+
+function getRate(f,t){
+if(f==='USD') return rates.value[t];
+if(t==='USD') return 1/rates.value[f];
+return rates.value[t]/rates.value[f];
+}
+
+const calcFee=(a,r)=>a*r;
+const calcNet=(a,f)=>a-f;
+
+function counter(){
+let c=0;
+return function(){c++;return c;}
+}
+const getCount=counter();
+
+async function loadRates(){
+const res=await fetch('https://api.exchangerate-api.com/v4/latest/USD');
+const data=await res.json();
+
+rates.value={
+USD:1,
+EUR:data.rates.EUR,
+GBP:data.rates.GBP,
+JPY:data.rates.JPY,
+CAD:data.rates.CAD
+};
+}
+
+function convert(){
+const feeRate=0.005+Math.random()*0.015;
+
+fee.value=calcFee(amount.value,feeRate);
+const net=calcNet(amount.value,fee.value);
+const rate=getRate(from.value,to.value);
+
+result.value=net*rate;
+
+showAlert.value=feeRate>0.015;
+
+history.value.push({
+id:getCount(),
+from:from.value,
+to:to.value,
+amount:amount.value,
+result:result.value,
+fee:fee.value,
+timestamp:new Date().toLocaleTimeString()
+});
+}
+
+function swapCurrencies(){
+const temp=from.value;
+from.value=to.value;
+to.value=temp;
+}
+
+function fluctuate(){
+currencies.forEach(c=>{
+if(c==='USD') return;
+rates.value[c]*=(1+(Math.random()*0.1-0.05));
+});
+}
+
+function reset(){
+history.value=[];
+}
+
+function toggleTheme(){
+theme.value = theme.value==='dark' ? 'light' : 'dark';
+document.documentElement.setAttribute('data-theme',theme.value);
+}
+
+const totalFees=computed(()=>history.value.reduce((s,t)=>s+t.fee,0));
+
+const profitLoss=computed(()=>{
+return history.value.reduce((sum,tx)=>{
+const current=tx.result*getRate(tx.to,tx.from);
+return sum+(current-tx.amount);
+},0);
+});
+
+onMounted(loadRates);
+
+watch(history,val=>{
+localStorage.setItem('history',JSON.stringify(val));
+},{deep:true});
+
+return{
+currencies,rates,amount,from,to,
+convert,result,fee,
+history,fluctuate,reset,
+totalFees,profitLoss,
+showAlert,toggleTheme,
+swapCurrencies,
+theme
+};
+
+}
+}).mount('#app');
+</script>
+
+</body>
+</html>
